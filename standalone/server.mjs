@@ -13,28 +13,32 @@
 //
 // Run it with `node server.mjs` (Node 18+). Configure via env:
 //   OLLAMA_HOST      Ollama base URL (default http://127.0.0.1:11434)
-//   AZURE_FOUNDRY_ENDPOINT (uses DefaultAzureCredential unless a key is set)
+//   AZURE_FOUNDRY_ENDPOINT (optional, defaults to discovery through az login)
 //   ANTHROPIC_API_KEY (or an `ant auth login` profile) / MISTRAL_API_KEY / OPENAI_API_KEY
 //   DEBATE_PORT      preferred port (default 4757; falls forward if taken)
 //   DEBATE_SAVE_DIR  where to write debates/ (default: current directory)
 //   NO_OPEN          set to anything to skip auto-opening the browser
 
 import { createServer } from "node:http";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { extname, join, normalize, resolve, sep, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import Anthropic from "@anthropic-ai/sdk";
-import { DefaultAzureCredential, getBearerTokenProvider } from "@azure/identity";
+import { AzureCliCredential, DefaultAzureCredential, getBearerTokenProvider } from "@azure/identity";
 import { GoogleGenAI } from "@google/genai";
 import { Mistral } from "@mistralai/mistralai";
 import OpenAI from "openai";
+import { saveTranscript } from "./save.mjs";
+import { suggestedName } from "./public/filename.js";
 import { createProviderRuntime } from "../shared/providers.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = join(__dirname, "public");
 const PORT = Number(process.env.DEBATE_PORT) || 4757;
 const SAVE_ROOT = process.env.DEBATE_SAVE_DIR ? resolve(process.env.DEBATE_SAVE_DIR) : process.cwd();
+
+const SAVE_DIRECTORY = join(SAVE_ROOT, "debates");
 
 let activeAbort = null;
 let runToken = 0;
@@ -43,6 +47,7 @@ const modelRuntime = createProviderRuntime({
     Mistral,
     OpenAI,
     GoogleGenAI,
+    AzureCliCredential,
     DefaultAzureCredential,
     getBearerTokenProvider,
 });
@@ -235,9 +240,9 @@ function speechRequest(side, phase, opponentHasSpoken) {
 const MAX_LABEL_LENGTH = 200;
 const LEADING_LABEL = new RegExp(`^\\[[^\\]\\n]{1,${MAX_LABEL_LENGTH}}\\][ \\t]*\\n`);
 
-// Flat transcript for the judge.
+// Keep provider and resource identifiers local when sending speeches to the judge.
 function judgeTranscript(transcript) {
-    return transcript.map((t) => `### ${t.phase} — ${t.label}\n${t.text}`).join("\n\n");
+    return transcript.map((t) => `### ${t.phase} — ${t.side === "pro" ? "Pro" : "Con"}\n${t.text}`).join("\n\n");
 }
 
 // ---------------------------------------------------------------------------
@@ -358,7 +363,8 @@ async function startDebate(config) {
             verdict: verdictText,
         };
         await rpush("debateFinished", { winner, winnerLabel });
-        return result;
+        // Include the export so the browser can copy or download it even after shutdown.
+        return { ...result, saveDirectory: SAVE_DIRECTORY, markdown: renderMarkdown(result) };
     } catch (e) {
         if (signal.aborted) {
             await rpush("debateCancelled");
@@ -396,19 +402,8 @@ async function stopDebate() {
 async function saveDebate(payload, filename) {
     if (!payload || !payload.transcript) throw new Error("Nothing to save yet — run a debate first.");
 
-    const dir = join(SAVE_ROOT, "debates");
-    await mkdir(dir, { recursive: true });
-
-    const base = safeFileName(filename) || `${slug(payload.topic)}-${stamp(payload.finishedAt)}`;
-    const name = base.toLowerCase().endsWith(".md") ? base : `${base}.md`;
-    const path = join(dir, name);
-
-    // Defense in depth: never let a crafted name escape the debates/ directory.
-    if (resolve(path) !== path || !resolve(path).startsWith(resolve(dir) + sep)) {
-        throw new Error("Invalid filename.");
-    }
-
-    await writeFile(path, renderMarkdown(payload), "utf8");
+    const name = filename || `${suggestedName(payload.topic)}-${stamp(payload.finishedAt)}`;
+    const path = await saveTranscript(SAVE_DIRECTORY, name, renderMarkdown(payload));
     log(`Saved debate to ${path}`);
     return path;
 }
@@ -418,15 +413,6 @@ async function saveDebate(payload, filename) {
 async function copyDebate(payload) {
     if (!payload || !payload.transcript) throw new Error("Nothing to copy yet — run a debate first.");
     return renderMarkdown(payload);
-}
-
-// Reduce a user-supplied filename to a single safe path segment (no directory
-// traversal, no path separators, no leading dots). Returns "" if nothing usable.
-function safeFileName(input) {
-    if (!input) return "";
-    const lastSegment = String(input).trim().replace(/\\/g, "/").split("/").pop() || "";
-    const cleaned = lastSegment.replace(/[^A-Za-z0-9._ -]/g, "").replace(/^\.+/, "").trim();
-    return cleaned === ".md" ? "" : cleaned;
 }
 
 function renderMarkdown(p) {
@@ -476,16 +462,6 @@ function renderMarkdown(p) {
     return fm + body;
 }
 
-function slug(s) {
-    return (
-        String(s)
-            .toLowerCase()
-            .replace(/[^a-z0-9]+/g, "-")
-            .replace(/^-+|-+$/g, "")
-            .slice(0, 60) || "debate"
-    );
-}
-
 function modelLabel(provider, model) {
     return modelRuntime.resolveModel(provider ? `${provider}:${model}` : model).label;
 }
@@ -520,7 +496,7 @@ async function handleRpc(req, res) {
         return sendJson(res, 400, { error: `Bad request: ${e.message}` });
     }
     const { method, args = [] } = body || {};
-    const fn = callbacks[method];
+    const fn = Object.hasOwn(callbacks, method) ? callbacks[method] : undefined;
     if (typeof fn !== "function") {
         return sendJson(res, 404, { error: `Unknown method: ${method}` });
     }
@@ -570,6 +546,7 @@ const MIME = {
     ".json": "application/json; charset=utf-8",
     ".svg": "image/svg+xml",
     ".png": "image/png",
+    ".webp": "image/webp",
     ".ico": "image/x-icon",
     ".woff2": "font/woff2",
 };
@@ -601,7 +578,14 @@ function sendJson(res, status, obj) {
 // Server wiring
 // ---------------------------------------------------------------------------
 const server = createServer((req, res) => {
-    const url = new URL(req.url, `http://${req.headers.host || "127.0.0.1"}`);
+    // Only the local app should be able to start a debate using server credentials.
+    const host = req.headers.host;
+    const port = req.socket.localPort;
+    if (![`localhost:${port}`, `127.0.0.1:${port}`].includes(host) ||
+        (req.headers.origin && req.headers.origin !== `http://${host}`)) {
+        return res.writeHead(403).end();
+    }
+    const url = new URL(req.url, `http://${host}`);
     if (url.pathname === "/api/events" && req.method === "GET") return handleEvents(req, res);
     if (url.pathname === "/api/rpc" && req.method === "POST") return handleRpc(req, res);
     if (req.method === "GET" || req.method === "HEAD") return serveStatic(url.pathname, res);
@@ -642,7 +626,7 @@ function start(port, attemptsLeft) {
         log(`     ${url}`);
         log(`     Ollama:  ${modelRuntime.ollamaHost}`);
         log("     Cloud:   Anthropic, Mistral, OpenAI, Microsoft Foundry, Google Gemini (when configured)");
-        log(`     Saves:   ${join(SAVE_ROOT, "debates")}`);
+        log(`     Saves:   ${SAVE_DIRECTORY}`);
         log("");
         log("  Press Ctrl+C to stop.");
         log("");

@@ -1,3 +1,8 @@
 # Generated debate transcripts saved from the Debate Arena extension.
 # These are runtime output, not source. Force-add specific ones with `git add -f`.
 /debates/
+
+# Keep local environment files out of commits.
+.env
+.env.*
+!.env.example

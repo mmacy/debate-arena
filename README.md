@@ -1,138 +1,114 @@
 # Debate Arena
 
-Pit models from [Ollama](https://ollama.com), Anthropic, Mistral, OpenAI,
-Microsoft Foundry, or Google Gemini against each other in a structured, judged
-debate.
+Give two language models a resolution and watch them argue opposite sides.
+A third model reads the debate, picks a winner or declares a draw, and
+explains which arguments mattered.
 
-Pick a model for each debater and a third to judge, give them a resolution, and
-watch the match stream in live through opening statements, rebuttals, and
-closing arguments. The judge then declares a winner and explains the verdict.
+![Standalone setup for a debate on free public transit, with two rebuttal rounds and a Microsoft Foundry judge.](docs/debate-arena-standalone.png)
 
-It comes in two flavors that share the same debate engine and saved-file format:
+Run Debate Arena as a [local web app](standalone/README.md) or a
+[GitHub Copilot CLI extension](.github/extensions/debates/README.md).
+Both use the same providers and Markdown transcript format.
 
-- A **standalone local app** ([`standalone/`](standalone/)) — a dependency-free
-  Node server you open in your browser. Just `node server.mjs`.
-- A **GitHub Copilot CLI extension** ([`.github/extensions/debates/`](.github/extensions/debates/))
-  — a native desktop window driven by the
-  [GitHub Copilot CLI](https://github.com/github/copilot-cli).
+## Run the standalone app
 
-![The standalone Debate Arena running in a browser: a completed debate on whether toilet paper should unroll from the top, showing the gold judge's verdict and a glowing "Pro takes the match" banner declaring the Pro side the winner.](docs/debate-arena-standalone.png)
-
-## Features
-
-- **Two debaters + a judge**, with each participant independently chosen from
-  any configured provider.
-- **Live streaming** of every turn, token by token, with the Pro and Con corners facing off across the stage.
-- **Structured format**: opening statements → configurable rebuttal rounds → closing statements → verdict.
-- **A real verdict**: the judge picks a winner (or a draw) and explains why.
-- **Save** the full debate to Markdown with a YAML front-matter metadata block, or **Copy** it to the clipboard.
-- **Cancel** an in-progress debate at any time.
-- Works with local Ollama models and the official Anthropic, Google, Mistral,
-  and OpenAI SDKs, including Microsoft Foundry's OpenAI v1 endpoint.
-
-## Requirements
-
-- At least one usable provider:
-  - [Ollama](https://ollama.com) with a model pulled (for example,
-    `ollama pull llama3.2`), or
-  - hosted-provider credentials, or a Microsoft Foundry endpoint and key.
-- For the standalone app: [Node.js](https://nodejs.org) 18+.
-- For the extension: the [GitHub Copilot CLI](https://github.com/github/copilot-cli).
-
-## Getting started
-
-Clone the repository, then make sure at least one provider is available. Ollama
-is used automatically when it is running:
+You'll need [Node.js](https://nodejs.org) 18 or newer and at least one
+[model provider](#connect-a-provider). A single model can play all three roles.
 
 ```bash
 git clone https://github.com/mmacy/debate-arena.git
-cd debate-arena
+cd debate-arena/standalone
+npm ci
+npm start
 ```
 
-### Standalone app
+The server opens your browser and prints its local address, usually
+<http://127.0.0.1:4757>.
+
+1. Enter a statement such as **Cities should make public transit free.**
+   You can also select **Suggest a topic**.
+2. Search by model or provider to choose **Pro**, **Con**, and **Judge**.
+   The arrows between the portraits swap the two debaters.
+3. Pick one to three rebuttal rounds and select **Start debate**. Each side
+   gives an opening statement, one reply per round, and a closing argument.
+
+The transcript follows the speaker as each turn streams in. Scroll back or
+choose a phase to revisit an argument. **Jump to latest** resumes following
+the debate. **Stop debate** ends a run early.
+
+## Keep the verdict
+
+![Sample verdict explaining a win for Con, with options to copy, download, or save the transcript.](docs/debate-arena-verdict.png)
+
+After the verdict, select **Save** to review the file name and destination.
+**Save transcript** writes a Markdown file to the server's `debates/` folder.
+Use **⌘S** on macOS or **Ctrl+S** on Windows and Linux for a quick save.
+If the file already exists, the app numbers the new copy. **Copy path**
+gives you the full path to the saved file.
+
+**Download** saves through your browser. **Copy Markdown** puts the same
+content on the clipboard. Each export includes the resolution, models, timing,
+winner, speeches, and judge's decision. The screenshots above use sample data.
+
+## Connect a provider
+
+Debate Arena checks for available models on startup. In the browser, select the
+model count in the header to inspect provider warnings or **Reload models**.
+Restart the server if you change its environment variables.
+
+| Provider | Local setup |
+| --- | --- |
+| [Ollama](https://ollama.com) | Start Ollama and pull a model, for example `ollama pull llama3.2`. |
+| Anthropic | Run `ant auth login` or set `ANTHROPIC_API_KEY`. |
+| Microsoft Foundry and Azure OpenAI | Run `az login`. The app discovers chat deployments in the active subscription. |
+| OpenAI | Set `OPENAI_API_KEY`. |
+| Mistral | Set `MISTRAL_API_KEY`. |
+| Google Gemini | Set `GEMINI_API_KEY` or `GOOGLE_API_KEY`. |
+| Google Vertex AI | Set `GOOGLE_CLOUD_PROJECT` and configure Application Default Credentials. |
+
+For Foundry, search by resource or deployment name. Set
+`AZURE_FOUNDRY_ENDPOINT` to pin a resource or
+`AZURE_FOUNDRY_AUTO_DISCOVER=false` to skip automatic discovery.
+See the [Foundry setup guide](standalone/README.md#microsoft-foundry-setup)
+for subscription selection and restricted environments.
+
+The [standalone guide](standalone/README.md#configuration) covers endpoint
+overrides, Gemini setup, token limits, and the save directory.
+
+## Privacy
+
+The selected providers receive the resolution and prior speeches. To keep the
+debate on your machine, choose a local Ollama server for all three roles.
+The browser loads its fonts and artwork from the local server.
+
+Keep provider credentials in your environment or CLI profile. Review transcripts
+before sharing them. They include model identifiers and may include Azure
+resource and deployment names. Git ignores the default transcript directories.
+
+## Run the Copilot CLI extension
+
+Start [GitHub Copilot CLI](https://github.com/github/copilot-cli) from the
+repository root with `copilot`, then run `/debates` to open the native window.
+See the [extension guide](.github/extensions/debates/README.md) for commands
+and the [saved file format](.github/extensions/debates/README.md#saved-file-format).
+
+![Copilot CLI extension showing the verdict on static typing.](docs/debate-arena.png)
+
+## Development
+
+The browser app and extension share [provider discovery and streaming](shared/providers.mjs).
+Run the provider and transcript tests from the repository root.
 
 ```bash
-cd standalone
-npm install
-node server.mjs
+node --test shared/*.test.mjs standalone/save.test.mjs
 ```
-
-The server prints its URL (default <http://127.0.0.1:4757>) and opens your
-browser. Enter a resolution, choose your Pro / Con / Judge models and the number
-of rebuttal rounds, then click **Start debate**. See
-[`standalone/README.md`](standalone/README.md) for configuration options.
-
-### Copilot CLI extension
-
-Start the Copilot CLI from the repository root:
-
-```bash
-copilot
-```
-
-Copilot CLI discovers the project extension under
-[`.github/extensions/debates/`](.github/extensions/debates/) automatically and
-installs its dependencies on first load. Run the slash command **`/debates`** to
-open the Debate Arena window, then set up the match the same way.
-
-![The Debate Arena extension in a native desktop window showing a completed debate on "Static typing is worth it", with Pro marked as the winner and the judge's verdict.](docs/debate-arena.png)
-
-Either way, saved debates are written to a `debates/` directory in the directory
-you launched from (git-ignored by default).
-
-## How it works
-
-Both flavors use the shared provider runtime and debate orchestration — discover
-models, stream every turn, parse the judge's verdict, and render Markdown — and
-only differ in how the UI and the engine talk to each other:
-
-- The **standalone app** is a small Node server. The browser UI calls
-  the engine over `POST /api/rpc` and receives streamed turns over a
-  Server-Sent Events channel (`GET /api/events`).
-- The **extension** is built on the `copilot-webview` library. A native window
-  talks to the extension over a WebSocket bridge.
-
-Set provider credentials in the environment that launches Debate Arena:
-
-| Provider | Required variable | Optional endpoint |
-| --- | --- | --- |
-| Ollama | _(none)_ | `OLLAMA_HOST` |
-| Anthropic | `ANTHROPIC_API_KEY`, or an `ant auth login` profile | `ANTHROPIC_BASE_URL` |
-| Mistral | `MISTRAL_API_KEY` | `MISTRAL_BASE_URL` |
-| OpenAI | `OPENAI_API_KEY` | `OPENAI_BASE_URL` |
-| Microsoft Foundry | `AZURE_FOUNDRY_ENDPOINT`; API key optional | `AZURE_FOUNDRY_RESOURCE_ID`, `AZURE_FOUNDRY_DEPLOYMENTS` |
-| Google Gemini API | `GEMINI_API_KEY` or `GOOGLE_API_KEY` | — |
-| Google Vertex AI | `GOOGLE_CLOUD_PROJECT`; ADC configured | `GOOGLE_CLOUD_LOCATION` (default `global`) |
-
-For Microsoft Foundry, if `AZURE_INFERENCE_CREDENTIAL` is not set, Debate Arena
-uses `DefaultAzureCredential`, which can authenticate from an existing `az
-login` session. The logged-in identity must be allowed to invoke models on the
-Foundry resource. `AZURE_OPENAI_API_KEY` remains available as an explicit-key
-alias. Deployment discovery uses Azure Resource Manager, so the picker contains
-only deployments on the selected resource rather than the full Foundry catalog.
-
-For Gemini, create a key in [Google AI Studio](https://aistudio.google.com/apikey)
-and set `GEMINI_API_KEY`. For a Google Cloud or Workspace-managed project, enable billing, run
-`gcloud auth application-default login`, enable the Vertex AI API, and set
-`GOOGLE_CLOUD_PROJECT`; see [`standalone/README.md`](standalone/README.md#google-gemini-setup).
-
-The app discovers chat-capable models from every configured provider. If one
-provider is unavailable, its error is shown while models from working providers
-remain selectable. `DEBATE_MAX_TOKENS` optionally changes the 4,096-token
-per-turn limit.
-
-Debates involving a hosted provider send prompts and prior speeches to that
-provider. Ollama requests remain local unless `OLLAMA_HOST` points elsewhere.
-
-See [`standalone/README.md`](standalone/README.md) and
-[`.github/extensions/debates/README.md`](.github/extensions/debates/README.md)
-for internals, the saved-file format, and development notes.
 
 ## License
 
-Released under [Creative Commons CC0 1.0 Universal](LICENSE) — a public-domain
-dedication. You can copy, modify, and distribute this work, even for commercial
-purposes, without asking permission.
+Debate Arena is released under [CC0 1.0 Universal](LICENSE).
+The bundled [Fraunces](standalone/public/fonts/fraunces-LICENSE.txt) and
+[Atkinson Hyperlegible Next](standalone/public/fonts/atkinson-LICENSE.txt)
+fonts retain their SIL Open Font Licenses.
 
 ---
 

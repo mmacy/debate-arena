@@ -7,7 +7,7 @@ import { join, resolve, sep } from "node:path";
 import { mkdir, writeFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import Anthropic from "@anthropic-ai/sdk";
-import { DefaultAzureCredential, getBearerTokenProvider } from "@azure/identity";
+import { AzureCliCredential, DefaultAzureCredential, getBearerTokenProvider } from "@azure/identity";
 import { GoogleGenAI } from "@google/genai";
 import { Mistral } from "@mistralai/mistralai";
 import OpenAI from "openai";
@@ -22,6 +22,7 @@ const modelRuntime = createProviderRuntime({
     Mistral,
     OpenAI,
     GoogleGenAI,
+    AzureCliCredential,
     DefaultAzureCredential,
     getBearerTokenProvider,
 });
@@ -255,10 +256,10 @@ function speechRequest(side, phase, opponentHasSpoken) {
 const MAX_LABEL_LENGTH = 200;
 const LEADING_LABEL = new RegExp(`^\\[[^\\]\\n]{1,${MAX_LABEL_LENGTH}}\\][ \\t]*\\n`);
 
-// Flat transcript for the judge.
+// Keep provider and resource identifiers local when sending speeches to the judge.
 function judgeTranscript(transcript) {
     return transcript
-        .map((t) => `### ${t.phase} — ${t.label}\n${t.text}`)
+        .map((t) => `### ${t.phase} — ${t.side === "pro" ? "Pro" : "Con"}\n${t.text}`)
         .join("\n\n");
 }
 

@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { discoverFoundry, hasAzureProfile, listAzureAccounts } from "./foundry.mjs";
 
 const PROVIDER_LABELS = {
     ollama: "Ollama",
@@ -45,8 +46,10 @@ export function createProviderRuntime({
     OpenAI,
     Mistral,
     GoogleGenAI,
+    AzureCliCredential,
     DefaultAzureCredential,
     getBearerTokenProvider,
+    listAccounts = listAzureAccounts,
     env = process.env,
     fetchImpl = globalThis.fetch,
 } = {}) {
@@ -63,7 +66,14 @@ export function createProviderRuntime({
         env.AZURE_INFERENCE_CREDENTIAL ||
         env.AZURE_OPENAI_API_KEY;
     const foundryDeployments = parseCsv(env.AZURE_FOUNDRY_DEPLOYMENTS);
+    const subscriptionId = env.AZURE_FOUNDRY_SUBSCRIPTION_ID || env.AZURE_SUBSCRIPTION_ID;
+    const autoDiscover = !/^(?:0|false|no|off)$/i.test(env.AZURE_FOUNDRY_AUTO_DISCOVER || "");
     const googleApiKey = env.GEMINI_API_KEY || env.GOOGLE_API_KEY;
+    // Provider SDKs sometimes echo request credentials in error messages.
+    const secrets = [
+        env.ANTHROPIC_API_KEY, env.ANTHROPIC_AUTH_TOKEN, env.ANTHROPIC_IDENTITY_TOKEN,
+        env.MISTRAL_API_KEY, env.OPENAI_API_KEY, env.AZURE_CLIENT_SECRET, foundryCredential, googleApiKey,
+    ].filter(Boolean);
     const googleVertex = isTruthy(
         env.GOOGLE_GENAI_USE_VERTEXAI || env.GOOGLE_GENAI_USE_ENTERPRISE
     ) || Boolean(env.GOOGLE_CLOUD_PROJECT && !googleApiKey);
@@ -184,11 +194,18 @@ export function createProviderRuntime({
         },
         {
             id: "foundry",
-            enabled: Boolean(foundryEndpoint),
-            list: () => listFoundryModels(),
+            get enabled() {
+                return Boolean(foundryEndpoint || (autoDiscover && AzureCliCredential && hasAzureProfile(env)));
+            },
+            list: listFoundryModels,
             stream: (selection, args) => {
-                const foundry = getFoundryClient();
-                return streamOpenAiChat({ ...args, client: foundry, selection, maxTokens });
+                // Automatic references are resource/deployment pairs. Only route to
+                // endpoints returned by discovery, never to a URL supplied by a client.
+                const route = foundryEndpoint ? null : args.metadata;
+                if (!foundryEndpoint && !route) throw new Error("Deployment unavailable. Reload models.");
+                const foundry = getFoundryClient(foundryEndpoint || route.endpoint);
+                const model = route ? route.deployment : selection.model;
+                return streamOpenAiChat({ ...args, client: foundry, selection: { ...selection, model }, maxTokens });
             },
         },
         {
@@ -240,35 +257,27 @@ export function createProviderRuntime({
         });
     }
 
-    function getFoundryClient() {
-        if (!OpenAI) throw new Error("OpenAI SDK is not installed.");
-        if (!foundryEndpoint) {
-            throw new Error(
-                "set AZURE_FOUNDRY_ENDPOINT (or AZURE_OPENAI_ENDPOINT) to the Microsoft Foundry endpoint."
-            );
-        }
-        const apiKey = foundryCredential || getFoundryTokenProvider();
-        return client(
-            "foundry",
-            () => new OpenAI({
-                apiKey,
-                baseURL: normalizeFoundryBaseUrl(foundryEndpoint),
-                maxRetries: 0,
-            })
-        );
+    function getCliCredential() {
+        return client("azure-cli", () => new AzureCliCredential({
+            subscription: subscriptionId,
+            processTimeoutInMs: 8000,
+        }));
     }
 
-    function getFoundryTokenProvider() {
-        if (!DefaultAzureCredential || !getBearerTokenProvider) {
-            throw new Error("@azure/identity is not installed.");
-        }
-        return client(
-            "foundry-token",
-            () => getBearerTokenProvider(
-                getDefaultAzureCredential(),
+    function getFoundryClient(endpoint) {
+        if (!OpenAI) throw new Error("OpenAI SDK is not installed.");
+        // An explicit resource key must never be forwarded to a discovered account.
+        const apiKey = (foundryEndpoint && foundryCredential) || client("foundry-token", () =>
+            getBearerTokenProvider(
+                foundryEndpoint ? getDefaultAzureCredential() : getCliCredential(),
                 "https://ai.azure.com/.default"
             )
         );
+        return client(`foundry:${endpoint}`, () => new OpenAI({
+            apiKey,
+            baseURL: normalizeFoundryBaseUrl(endpoint),
+            maxRetries: 0,
+        }));
     }
 
     function getDefaultAzureCredential() {
@@ -276,7 +285,18 @@ export function createProviderRuntime({
         return client("azure-credential", () => new DefaultAzureCredential());
     }
 
-    async function listFoundryModels() {
+    async function listFoundryModels(warnings) {
+        if (!foundryEndpoint) {
+            const accounts = await listAccounts(subscriptionId);
+            const get = await managementReader(getCliCredential(), fetchImpl);
+            return discoverFoundry({
+                accounts,
+                resourceId: env.AZURE_FOUNDRY_RESOURCE_ID,
+                allowlist: foundryDeployments,
+                listDeployments: id => readDeployments(id, get),
+                warnings,
+            });
+        }
         if (foundryDeployments.length) {
             return foundryDeployments.map((id) => ({ id, metadata: { id } }));
         }
@@ -285,13 +305,12 @@ export function createProviderRuntime({
                 credential: getDefaultAzureCredential(),
                 endpoint: foundryEndpoint,
                 resourceId: env.AZURE_FOUNDRY_RESOURCE_ID,
-                subscriptionId:
-                    env.AZURE_FOUNDRY_SUBSCRIPTION_ID || env.AZURE_SUBSCRIPTION_ID,
+                subscriptionId,
                 fetchImpl,
             });
         } catch (error) {
             throw new Error(
-                `could not list deployments for ${foundryEndpoint}: ${shortError(error)}. ` +
+                `could not list deployments: ${shortError(error, secrets)}. ` +
                 "Set AZURE_FOUNDRY_DEPLOYMENTS to a comma-separated deployment list, " +
                 "or AZURE_FOUNDRY_RESOURCE_ID to the account's ARM resource ID."
             );
@@ -299,20 +318,25 @@ export function createProviderRuntime({
     }
 
     async function listModels() {
+        const warnings = [];
         const enabled = definitions.filter((provider) => provider.enabled);
         const discovered = await Promise.allSettled(
             enabled.map(async (provider) => ({
                 provider: provider.id,
-                models: await provider.list(),
+                models: await provider.list(warnings),
             }))
         );
 
         const models = [];
-        const warnings = [];
+        if (!foundryEndpoint) {
+            for (const ref of modelMetadata.keys()) {
+                if (ref.startsWith("foundry:")) modelMetadata.delete(ref);
+            }
+        }
         for (const [index, result] of discovered.entries()) {
             if (result.status === "rejected") {
                 const provider = enabled[index];
-                warnings.push(`${PROVIDER_LABELS[provider.id]}: ${shortError(result.reason)}`);
+                warnings.push(`${PROVIDER_LABELS[provider.id]}: ${shortError(result.reason, secrets)}`);
                 continue;
             }
             const { provider, models: ids } = result.value;
@@ -372,7 +396,7 @@ export function createProviderRuntime({
             return await provider.stream(selection, { messages, signal, onDelta, metadata });
         } catch (error) {
             if (signal?.aborted) throw error;
-            throw new Error(`${selection.providerLabel} request failed: ${shortError(error)}`);
+            throw new Error(`${selection.providerLabel} request failed: ${shortError(error, secrets)}`);
         }
     }
 
@@ -380,15 +404,15 @@ export function createProviderRuntime({
         listModels,
         streamChat,
         resolveModel: parseModelRef,
-        ollamaHost,
+        ollamaHost: publicOrigin(ollamaHost),
     };
 }
 
 async function listOllamaModels({ host, fetchImpl }) {
     const res = await fetchImpl(`${host}/api/tags`, {
         signal: AbortSignal.timeout(8000),
-    }).catch((error) => {
-        throw new Error(`could not reach ${host} (${shortError(error)})`);
+    }).catch(() => {
+        throw new Error(`could not reach ${publicOrigin(host)}`);
     });
     if (!res.ok) throw new Error(`responded ${res.status} ${res.statusText}`);
     const data = await res.json();
@@ -404,9 +428,7 @@ async function listFoundryDeployments({
     subscriptionId,
     fetchImpl,
 }) {
-    const token = await credential.getToken("https://management.azure.com/.default");
-    if (!token?.token) throw new Error("DefaultAzureCredential returned no management token.");
-    const get = (url) => armJsonGet(fetchImpl, url, token.token);
+    const get = await managementReader(credential, fetchImpl);
 
     let accountId = resourceId;
     if (!accountId) {
@@ -418,6 +440,16 @@ async function listFoundryDeployments({
         accountId = account.id;
     }
 
+    return readDeployments(accountId, get);
+}
+
+async function managementReader(credential, fetchImpl) {
+    const token = await credential.getToken("https://management.azure.com/.default");
+    if (!token?.token) throw new Error("Azure returned no management token.");
+    return url => armJsonGet(fetchImpl, url, token.token);
+}
+
+async function readDeployments(accountId, get) {
     const deployments = await armCollection(
         `${stripTrailingSlash(accountId)}/deployments?api-version=2025-06-01`,
         get
@@ -478,13 +510,13 @@ async function armCollection(url, get) {
 }
 
 async function armJsonGet(fetchImpl, url, token) {
+    if (new URL(url).origin !== "https://management.azure.com") throw new Error("Invalid Azure management URL.");
     const response = await fetchImpl(url, {
         headers: { Authorization: `Bearer ${token}` },
         signal: AbortSignal.timeout(15000),
     });
     if (!response.ok) {
-        const detail = await response.text().catch(() => "");
-        throw new Error(`ARM request failed (${response.status}). ${detail}`.trim());
+        throw new Error(`ARM request failed (${response.status}). Check Azure permissions.`);
     }
     return response.json();
 }
@@ -854,7 +886,7 @@ function anthropicConfigDir(env) {
 
 function providerEnvironmentHint(provider) {
     if (provider.id === "foundry") {
-        return "AZURE_FOUNDRY_ENDPOINT (optionally with AZURE_INFERENCE_CREDENTIAL)";
+        return "AZURE_FOUNDRY_ENDPOINT (or run az login and reload models)";
     }
     if (provider.id === "anthropic") {
         return "ANTHROPIC_API_KEY (or run `ant auth login`)";
@@ -871,11 +903,21 @@ function isTruthy(value) {
     return /^(?:1|true|yes|on)$/i.test(String(value || "").trim());
 }
 
-function shortError(error) {
+function publicOrigin(value) {
+    try { return new URL(value).origin; } catch { return "configured endpoint"; }
+}
+
+function shortError(error, secrets = []) {
     const message =
         error?.error?.message ||
         error?.data?.message ||
         error?.message ||
         String(error || "Unknown provider error");
-    return String(message).replace(/\s+/g, " ").slice(0, MAX_ERROR_LENGTH);
+    let text = String(message);
+    for (const secret of secrets) text = text.replaceAll(secret, "[redacted]");
+    return text
+        .replace(/https?:\/\/[^\s"']+/gi, publicOrigin)
+        .replace(/\b(Bearer|Basic)\s+[^\s"']+/gi, "$1 [redacted]")
+        .replace(/\s+/g, " ")
+        .slice(0, MAX_ERROR_LENGTH);
 }
