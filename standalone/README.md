@@ -27,15 +27,20 @@ node server.mjs
 The server prints its URL (default <http://127.0.0.1:4757>) and tries to open
 your browser automatically. Then:
 
-1. Enter a **resolution**.
-2. Pick a model for the **Pro** corner, the **Con** corner, and the **presiding judge**.
+1. Enter a **resolution** or use **Suggest a topic**.
+2. Choose **Pro**, **Con**, and **Judge** models. Search by provider or model
+   name in each picker. Select the model count in the header to check providers
+   or **Reload models**.
 3. Choose the number of **rebuttal rounds** (1–3) and click **Start debate**.
 
-Each turn streams in token by token — opening statements, rebuttals, closing
-statements — and the judge declares a winner and explains the verdict. When it
-finishes, **Save transcript** writes a Markdown file to `debates/` in the
+The transcript follows each speaker as they write. Scroll back to read earlier
+arguments, use the phase controls to skip between sections, or select **Jump to latest**
+to follow the live debate again. **Stop debate** cancels the current run.
+
+After the verdict, **Save transcript** writes a Markdown file to `debates/` in the
 directory you launched from, or **Copy Markdown** puts the whole thing on your
-clipboard.
+clipboard. **New debate** returns to setup with your selections intact. You can
+go back to the transcript until you start another debate or reload the page.
 
 ## Configuration
 
@@ -145,12 +150,12 @@ Gemini models that support text generation.
     `window.copilot.<method>(...)` shim on the wire.
   - `GET /api/events` — a Server-Sent Events stream the server pushes turn-by-turn
     updates over, dispatched in the page to `window.debateUI.<fn>(...)`.
-- `public/` — the browser UI (vanilla HTML/CSS/JS). The argument prose is set in
-  a reading serif; the two corners and the judge get their own colours and sides.
+- `public/` — the browser UI (vanilla HTML/CSS/JS). The server delivers the
+  [portraits](../docs/standalone-artwork.md) and fonts locally. The SIL Open Font
+  Licenses for Fraunces and Atkinson Hyperlegible Next are in `public/fonts/`.
 
-Fonts are loaded from Google Fonts with local fallbacks. Debate prompts and
-previous speeches are sent to whichever provider is selected; keep all three
-participants on a local Ollama model when content must stay on your machine.
+The selected providers receive the resolution and previous speeches. For a
+private local debate, use a local Ollama server for all three roles.
 
 ## Saved file format
 

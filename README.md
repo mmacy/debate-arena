@@ -10,13 +10,13 @@ closing arguments. The judge then declares a winner and explains the verdict.
 
 It comes in two flavors that share the same debate engine and saved-file format:
 
-- A **standalone local app** ([`standalone/`](standalone/)) — a dependency-free
-  Node server you open in your browser. Just `node server.mjs`.
+- A **standalone local app** ([`standalone/`](standalone/)) — a local
+  Node server you open in your browser. Run `npm install` first, then `node server.mjs`.
 - A **GitHub Copilot CLI extension** ([`.github/extensions/debates/`](.github/extensions/debates/))
   — a native desktop window driven by the
   [GitHub Copilot CLI](https://github.com/github/copilot-cli).
 
-![The standalone Debate Arena running in a browser: a completed debate on whether toilet paper should unroll from the top, showing the gold judge's verdict and a glowing "Pro takes the match" banner declaring the Pro side the winner.](docs/debate-arena-standalone.png)
+![Debate Arena setup with facing portraits for Pro and Con, a resolution field, model pickers and a choice of one to three rebuttal rounds.](docs/debate-arena-standalone.png)
 
 ## Features
 
