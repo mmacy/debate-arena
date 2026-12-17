@@ -76,12 +76,22 @@ function updateControls() {
 }
 
 // Model discovery and selection
+// Keep deployment names visible even when the Azure resource name is long.
+function foundryParts(model) {
+  if (model?.provider !== "foundry" || !model.model.includes("/")) return null;
+  const [resource, deployment] = model.model.split("/");
+  return { resource, deployment };
+}
+
 function choose(picker, model) {
   const role = roles[picker.id.replace("Model", "")];
   picker.value = model?.ref || "";
   picker.title = model?.label || "";
   const ambiguous = model && models.some(other => other.model === model.model && other.ref !== model.ref);
-  picker.querySelector("span").textContent = ambiguous ? model.label : model?.model || "No models available";
+  const azure = foundryParts(model);
+  picker.querySelector("span").textContent = azure
+    ? azure.deployment + " · " + azure.resource
+    : ambiguous ? model.label : model?.model || "No models available";
   picker.setAttribute("aria-label", role + " model, " + (model?.label || "unavailable"));
 }
 
@@ -129,21 +139,23 @@ function renderModels() {
   if (!models.length) {
     const help = document.createElement("p");
     help.textContent = loading ? "Looking for models…" :
-      "Start Ollama with a downloaded model, or restart Debate Arena with a provider API key. Then reload the model list.";
+      "Start Ollama with a downloaded model, run az login for Foundry, or restart Debate Arena with a provider API key. Then reload the model list.";
     list.append(help);
     return;
   }
-  let provider;
+  let group;
   for (const model of models) {
     if (!model.label.toLowerCase().includes(query)) continue;
-    if (provider !== model.providerLabel) {
-      provider = model.providerLabel;
+    const azure = foundryParts(model);
+    const title = azure ? model.providerLabel + " · " + azure.resource : model.providerLabel;
+    if (group !== title) {
+      group = title;
       const heading = document.createElement("h3");
-      heading.textContent = provider;
+      heading.textContent = group;
       list.append(heading);
     }
     const row = document.createElement(picking ? "button" : "div");
-    row.textContent = model.model;
+    row.textContent = azure?.deployment || model.model;
     if (picking) {
       row.disabled = loading;
       const selected = model.ref === picking.value;

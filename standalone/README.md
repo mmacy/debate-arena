@@ -1,27 +1,25 @@
 # Debate Arena — standalone
 
-The same Debate Arena, without the Copilot CLI. A small local web app pits models
-from [Ollama](https://ollama.com), Anthropic, Mistral, OpenAI, Microsoft
-Foundry, or Google Gemini against each other in a structured, judged debate,
-streamed live to your browser.
+Run a structured debate in your browser. The local server discovers models,
+streams each turn and saves transcripts in the same format as the
+[Copilot CLI extension](../.github/extensions/debates/).
 
-It lives alongside the [Copilot CLI extension](../.github/extensions/debates/) and
-shares its debate logic and saved-file format — it just swaps the native-window
-bridge for a browser + HTTP/SSE.
+![Example setup with two debaters and a Foundry judge.](../docs/debate-arena-standalone.png)
 
 ## Requirements
 
 - [Node.js](https://nodejs.org) 18 or newer.
-- At least one provider: a running Ollama server with a pulled model, or one or
-  more hosted-provider API keys.
+- At least one [configured provider](../README.md#connect-a-provider). A local
+  Ollama model, an Anthropic CLI profile or an Azure CLI session can each work
+  without setting a key in the shell.
 
 ## Run it
 
 From this directory:
 
 ```bash
-npm install
-node server.mjs
+npm ci
+npm start
 ```
 
 The server prints its URL (default <http://127.0.0.1:4757>) and tries to open
@@ -38,6 +36,8 @@ arguments, use the phase controls to skip between sections, or select **Jump to 
 to follow the live debate again. **Stop debate** cancels the current run.
 
 ## Save a transcript
+
+![Sample verdict and transcript export controls.](../docs/debate-arena-verdict.png)
 
 After the verdict, select **Save** in the toolbar to jump to the file name and
 destination. Edit the suggested name if you like, then select **Save transcript**
@@ -66,9 +66,11 @@ All optional, via environment variables:
 | `MISTRAL_BASE_URL` | Mistral default | Optional Mistral endpoint override. |
 | `OPENAI_API_KEY` | _(unset)_ | Enables OpenAI model discovery and generation. |
 | `OPENAI_BASE_URL` | OpenAI default | Optional OpenAI endpoint override. |
-| `AZURE_INFERENCE_CREDENTIAL` | _(unset)_ | Optional Foundry API key. When omitted, `DefaultAzureCredential` is used. |
-| `AZURE_FOUNDRY_ENDPOINT` | _(unset)_ | Microsoft Foundry resource endpoint; `/openai/v1/` is appended when omitted. |
-| `AZURE_FOUNDRY_RESOURCE_ID` | _(unset)_ | Full ARM resource ID. Speeds up deployment discovery when the endpoint is ambiguous. |
+| `AZURE_INFERENCE_CREDENTIAL` | _(unset)_ | Optional API key for an explicit Foundry endpoint. |
+| `AZURE_FOUNDRY_ENDPOINT` | _(unset)_ | Pins a resource and overrides automatic discovery. |
+| `AZURE_FOUNDRY_RESOURCE_ID` | _(unset)_ | Restricts discovery to a single ARM resource ID. |
+| `AZURE_FOUNDRY_AUTO_DISCOVER` | `true` | Set to `false` to disable Azure CLI discovery. |
+| `AZURE_FOUNDRY_SUBSCRIPTION_ID` | Active CLI subscription | Restricts discovery to this subscription ID. Also accepts `AZURE_SUBSCRIPTION_ID`. |
 | `AZURE_FOUNDRY_DEPLOYMENTS` | _(unset)_ | Comma-separated deployment allowlist for key-only or restricted environments. |
 | `GEMINI_API_KEY` / `GOOGLE_API_KEY` | _(unset)_ | Enables Gemini through the Gemini Developer API. |
 | `GOOGLE_CLOUD_PROJECT` | _(unset)_ | Enables Gemini through Vertex AI using Application Default Credentials. |
@@ -79,34 +81,33 @@ All optional, via environment variables:
 | `DEBATE_SAVE_DIR` | current directory | Where the `debates/` folder is created. |
 | `NO_OPEN` | _(unset)_ | Set to anything to skip auto-opening the browser. |
 
+Keep credentials out of source files. To change the port for one run, use
+`DEBATE_PORT=8080 npm start`.
+
+## Microsoft Foundry setup
+
+Run `az login`, then start the app or choose **Reload models** from the model
+count in the header. The server runs `az cognitiveservices account list` for
+the active subscription and reads deployments through Azure Resource Manager.
+It uses your Azure CLI identity for both discovery and inference. You need
+permission to read resources and deployments, and permission to invoke the
+models you choose.
+
+Search by resource or deployment name. Automatic selections use
+`foundry:resource/deployment` so two resources can have the same deployment
+name. To change subscriptions, run `az account set --subscription <id>`
+and reload the models. You can also pin a subscription when launching the app.
+
+With an explicit endpoint, the server skips CLI discovery and uses
+`DefaultAzureCredential` or your inference key. `AZURE_OPENAI_ENDPOINT` and
+`AZURE_INFERENCE_ENDPOINT` are endpoint aliases. `AZURE_OPENAI_API_KEY` is a
+key alias. The server only uses an inference key with an explicit endpoint.
+
+If your identity can invoke models but cannot list deployments, provide both
+an endpoint and a comma-separated list of deployment names to skip discovery.
+
 ```bash
-ANTHROPIC_API_KEY=... OPENAI_API_KEY=... DEBATE_PORT=8080 npm start
-```
-
-For Microsoft Foundry, set the resource endpoint and its inference key:
-
-```bash
-AZURE_FOUNDRY_ENDPOINT=https://<resource>.openai.azure.com \
-  npm start
-```
-
-`AZURE_OPENAI_ENDPOINT` and `AZURE_INFERENCE_ENDPOINT` are accepted as endpoint
-aliases, and `AZURE_OPENAI_API_KEY` is accepted as a credential alias. Without a
-key, `DefaultAzureCredential` attempts the standard Azure identity chain,
-including an existing `az login` session. Debate Arena queries Azure Resource
-Manager and shows only successful deployments from the matching Foundry
-resource:
-
-```bash
-az login
-AZURE_FOUNDRY_ENDPOINT=https://<resource>.openai.azure.com npm start
-```
-
-If the Azure identity can invoke models but cannot read the resource through
-Azure Resource Manager, specify the deployment names explicitly:
-
-```bash
-AZURE_FOUNDRY_ENDPOINT=https://<resource>.openai.azure.com \
+AZURE_FOUNDRY_ENDPOINT=https://my-resource.openai.azure.com \
 AZURE_FOUNDRY_DEPLOYMENTS=gpt-5.4-mini,my-other-deployment npm start
 ```
 
@@ -116,10 +117,10 @@ The simplest option is the Gemini Developer API:
 
 1. Open [Google AI Studio API keys](https://aistudio.google.com/apikey).
 2. Create or select a project and create a key.
-3. Launch Debate Arena with that key:
+3. Set `GEMINI_API_KEY` in the server environment and launch Debate Arena.
 
 ```bash
-GEMINI_API_KEY=... npm start
+npm start
 ```
 
 For a Google Workspace or Google Cloud project, use Vertex AI instead:

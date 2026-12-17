@@ -6,8 +6,8 @@ debate each other, judged by a third. Each participant can use a different provi
 judge declares a winner and explains the decision, and the whole match can be
 saved as Markdown with YAML front matter.
 
-Ollama works without credentials. Hosted providers are enabled by setting their
-API key in the environment before launching Copilot CLI.
+Ollama works without credentials. Hosted providers can use API keys or supported
+CLI profiles. See [provider setup](../../../README.md#connect-a-provider).
 
 ## Requirements
 
@@ -78,18 +78,19 @@ or run `extensions_reload` for changes to `main.mjs`.
 | Anthropic | `ANTHROPIC_API_KEY`, or an `ant auth login` profile | `ANTHROPIC_BASE_URL` |
 | Mistral | `MISTRAL_API_KEY` | `MISTRAL_BASE_URL` |
 | OpenAI | `OPENAI_API_KEY` | `OPENAI_BASE_URL` |
-| Microsoft Foundry | `AZURE_FOUNDRY_ENDPOINT`; API key optional | `AZURE_FOUNDRY_RESOURCE_ID`, `AZURE_FOUNDRY_DEPLOYMENTS` |
+| Microsoft Foundry | `az login` or `AZURE_FOUNDRY_ENDPOINT` | `AZURE_FOUNDRY_RESOURCE_ID`, `AZURE_FOUNDRY_DEPLOYMENTS` |
 | Google Gemini API | `GEMINI_API_KEY` or `GOOGLE_API_KEY` | — |
 | Google Vertex AI | `GOOGLE_CLOUD_PROJECT`; ADC configured | `GOOGLE_CLOUD_LOCATION` |
 
 `DEBATE_MAX_TOKENS` optionally changes the 4,096-token per-turn limit. Hosted
 providers receive the resolution and debate history for each turn; use only
-Ollama when the content must remain local. Without `AZURE_INFERENCE_CREDENTIAL`,
-Microsoft Foundry uses `DefaultAzureCredential`, which includes Azure CLI
-authentication from an existing `az login` session. Deployment discovery uses
-Azure Resource Manager and lists successful deployments from the matching
-resource. For identities without resource-reader access, set
-`AZURE_FOUNDRY_DEPLOYMENTS` to a comma-separated allowlist.
+Ollama when the content must remain local.
+
+For Microsoft Foundry, run `az login` and reload the models. Debate Arena
+discovers chat deployments on Foundry and Azure OpenAI resources in the
+active Azure subscription. Set `AZURE_FOUNDRY_ENDPOINT` to pin a resource
+or `AZURE_FOUNDRY_AUTO_DISCOVER=false` to skip automatic discovery.
+See the [Foundry setup guide](../../../standalone/README.md#microsoft-foundry-setup).
 
 For Google Workspace/Cloud projects, run `gcloud auth application-default login`,
 enable `aiplatform.googleapis.com`, and launch Copilot CLI with

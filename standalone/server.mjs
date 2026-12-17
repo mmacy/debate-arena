@@ -13,7 +13,7 @@
 //
 // Run it with `node server.mjs` (Node 18+). Configure via env:
 //   OLLAMA_HOST      Ollama base URL (default http://127.0.0.1:11434)
-//   AZURE_FOUNDRY_ENDPOINT (uses DefaultAzureCredential unless a key is set)
+//   AZURE_FOUNDRY_ENDPOINT (optional, defaults to discovery through az login)
 //   ANTHROPIC_API_KEY (or an `ant auth login` profile) / MISTRAL_API_KEY / OPENAI_API_KEY
 //   DEBATE_PORT      preferred port (default 4757; falls forward if taken)
 //   DEBATE_SAVE_DIR  where to write debates/ (default: current directory)
@@ -25,7 +25,7 @@ import { extname, join, normalize, resolve, sep, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import Anthropic from "@anthropic-ai/sdk";
-import { DefaultAzureCredential, getBearerTokenProvider } from "@azure/identity";
+import { AzureCliCredential, DefaultAzureCredential, getBearerTokenProvider } from "@azure/identity";
 import { GoogleGenAI } from "@google/genai";
 import { Mistral } from "@mistralai/mistralai";
 import OpenAI from "openai";
@@ -47,6 +47,7 @@ const modelRuntime = createProviderRuntime({
     Mistral,
     OpenAI,
     GoogleGenAI,
+    AzureCliCredential,
     DefaultAzureCredential,
     getBearerTokenProvider,
 });
@@ -239,9 +240,9 @@ function speechRequest(side, phase, opponentHasSpoken) {
 const MAX_LABEL_LENGTH = 200;
 const LEADING_LABEL = new RegExp(`^\\[[^\\]\\n]{1,${MAX_LABEL_LENGTH}}\\][ \\t]*\\n`);
 
-// Flat transcript for the judge.
+// Keep provider and resource identifiers local when sending speeches to the judge.
 function judgeTranscript(transcript) {
-    return transcript.map((t) => `### ${t.phase} — ${t.label}\n${t.text}`).join("\n\n");
+    return transcript.map((t) => `### ${t.phase} — ${t.side === "pro" ? "Pro" : "Con"}\n${t.text}`).join("\n\n");
 }
 
 // ---------------------------------------------------------------------------
@@ -495,7 +496,7 @@ async function handleRpc(req, res) {
         return sendJson(res, 400, { error: `Bad request: ${e.message}` });
     }
     const { method, args = [] } = body || {};
-    const fn = callbacks[method];
+    const fn = Object.hasOwn(callbacks, method) ? callbacks[method] : undefined;
     if (typeof fn !== "function") {
         return sendJson(res, 404, { error: `Unknown method: ${method}` });
     }
@@ -577,7 +578,14 @@ function sendJson(res, status, obj) {
 // Server wiring
 // ---------------------------------------------------------------------------
 const server = createServer((req, res) => {
-    const url = new URL(req.url, `http://${req.headers.host || "127.0.0.1"}`);
+    // Only the local app should be able to start a debate using server credentials.
+    const host = req.headers.host;
+    const port = req.socket.localPort;
+    if (![`localhost:${port}`, `127.0.0.1:${port}`].includes(host) ||
+        (req.headers.origin && req.headers.origin !== `http://${host}`)) {
+        return res.writeHead(403).end();
+    }
+    const url = new URL(req.url, `http://${host}`);
     if (url.pathname === "/api/events" && req.method === "GET") return handleEvents(req, res);
     if (url.pathname === "/api/rpc" && req.method === "POST") return handleRpc(req, res);
     if (req.method === "GET" || req.method === "HEAD") return serveStatic(url.pathname, res);

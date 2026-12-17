@@ -468,3 +468,24 @@ test("hasAnthropicCredentials detects env credentials and ant auth login profile
         rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test("provider failures keep credentials and private URL components out of diagnostics", async () => {
+    const secret = "example-provider-secret";
+    const fail = () => {
+        throw new Error(`Denied ${secret} Bearer example-session https://user:password@example.com/path?key=hidden`);
+    };
+    const runtime = createProviderRuntime({
+        env: { OPENAI_API_KEY: secret, OLLAMA_HOST: "https://user:password@example.com/path?key=hidden" },
+        OpenAI: class {
+            models = { list: fail };
+            chat = { completions: { create: fail } };
+        },
+        fetchImpl: async () => Response.json({ models: [{ name: "local" }] }),
+    });
+    assert.equal(runtime.ollamaHost, "https://example.com");
+    const { warnings } = await runtime.listModels();
+    assert.deepEqual(warnings, ["OpenAI: Denied [redacted] Bearer [redacted] https://example.com"]);
+    await assert.rejects(runtime.streamChat({ model: "openai:gpt-example", messages: [] }), {
+        message: "OpenAI request failed: Denied [redacted] Bearer [redacted] https://example.com",
+    });
+});
