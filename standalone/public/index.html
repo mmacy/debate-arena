@@ -24,6 +24,8 @@
     <symbol id="refresh" viewBox="0 0 24 24"><path d="M21 4v6h-6m6 0a9 9 0 1 0 0 5"/></symbol>
     <symbol id="check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
     <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9q0 2 2 2"/></symbol>
+    <symbol id="file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zm0 0v6h6M8 12h8m-8 4h6"/></symbol>
+    <symbol id="folder" viewBox="0 0 24 24"><path d="M2 6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Zm0 4h20"/></symbol>
     <symbol id="save" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M3 15v4q0 2 2 2h14q2 0 2-2v-4"/></symbol>
   </svg>
 
@@ -102,15 +104,38 @@
         <nav id="phases" aria-label="Debate phases"></nav>
         <select id="phaseSelect" aria-label="Go to debate phase"></select>
         <button id="stopBtn" class="outline">Stop debate</button>
+        <button id="showSave" aria-controls="saveBar" aria-keyshortcuts="Meta+s Control+s" hidden>
+          <svg><use href="#file"/></svg><span>Save</span>
+        </button>
         <button id="newBtn" class="outline" hidden>New debate</button>
       </div>
       <div id="stage"></div>
       <p id="runError" class="error" role="alert" hidden></p>
       <button id="follow" class="outline" hidden>Jump to latest ↓</button>
-      <footer id="saveBar" hidden>
-        <div class="file-field">debates/<input id="filename" aria-label="File name" spellcheck="false">.md</div>
-        <button id="copyBtn" class="outline"><svg><use href="#copy"/></svg>Copy Markdown</button>
-        <button id="saveBtn" class="primary"><svg><use href="#save"/></svg>Save transcript</button>
+      <footer id="saveBar" aria-labelledby="saveHeading" hidden>
+        <div class="export-head">
+          <h2 id="saveHeading" role="status">Transcript</h2>
+          <div class="export-actions">
+            <button id="copyBtn"><svg><use href="#copy"/></svg>Copy Markdown</button>
+            <button id="downloadBtn" title="Download a Markdown file through your browser"><svg><use href="#save"/></svg>Download</button>
+          </div>
+        </div>
+        <form id="saveForm">
+          <label class="file-field">
+            <svg><use href="#file"/></svg>
+            <input id="filename" aria-label="Markdown file name" aria-describedby="saveDirectory saveResult"
+              spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="File name">
+            <span>.md</span>
+          </label>
+          <button id="saveBtn" class="primary">Save transcript</button>
+        </form>
+        <div id="savedFile" hidden>
+          <strong id="savedName"></strong>
+          <button id="copyPath" class="outline"><svg><use href="#copy"/></svg>Copy path</button>
+        </div>
+        <div class="destination">
+          <svg><use href="#folder"/></svg><span id="saveDirectory"></span>
+        </div>
         <p id="saveResult" role="status"></p>
       </footer>
     </section>
@@ -137,7 +162,7 @@
     <h3>Follow the debate</h3>
     <p>Each side opens, responds once per rebuttal round, then closes. The judge reads the transcript and explains who won or why it was a draw.</p>
     <h3>Keep the transcript</h3>
-    <p>After the verdict, copy the debate as Markdown or save it to the server’s <code>debates/</code> folder.</p>
+    <p>After the verdict, select Save to review the file name and folder. You can also download the Markdown file or copy it to the clipboard.</p>
     <h3>Where your text goes</h3>
     <p>The selected providers receive the topic and debate text. For a private local debate, use a local Ollama server for all three roles.</p>
   </dialog>

@@ -37,10 +37,21 @@ The transcript follows each speaker as they write. Scroll back to read earlier
 arguments, use the phase controls to skip between sections, or select **Jump to latest**
 to follow the live debate again. **Stop debate** cancels the current run.
 
-After the verdict, **Save transcript** writes a Markdown file to `debates/` in the
-directory you launched from, or **Copy Markdown** puts the whole thing on your
-clipboard. **New debate** returns to setup with your selections intact. You can
-go back to the transcript until you start another debate or reload the page.
+## Save a transcript
+
+After the verdict, select **Save** in the toolbar to jump to the file name and
+destination. Edit the suggested name if you like, then select **Save transcript**
+or press **⌘S** on Mac or **Ctrl+S** on Windows and Linux. The server writes a
+Markdown file in the displayed `debates/` folder. If the name already exists,
+it adds a number such as ` (2)` to keep both files. **Copy path** copies the
+full path of the saved file.
+
+**Download** uses your browser’s download settings. **Copy Markdown** puts the
+same file contents on your clipboard. Both work even if the server disconnects
+after you receive the verdict.
+
+**New debate** returns to setup with your selections intact. You can go back to
+the transcript until you start another debate or reload the page.
 
 ## Configuration
 

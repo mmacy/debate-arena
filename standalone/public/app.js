@@ -1,3 +1,4 @@
+import { prepareExport, resetExport } from "./export.js";
 import { renderMarkdown } from "./markdown.js";
 
 // Page logic for the standalone Debate Arena.
@@ -59,7 +60,6 @@ let loading = false;
 let running = false;
 let models = [];
 let picking = null;
-let lastResult = null;
 let following = true;
 
 function setConnected(ok) {
@@ -278,7 +278,7 @@ function setStatus(text, state = "") {
 }
 function openReader(topic, rounds) {
   running = true;
-  lastResult = null;
+  resetExport();
   following = true;
   messages.clear();
   $("stage").replaceChildren();
@@ -295,8 +295,7 @@ function openReader(topic, rounds) {
     option.disabled = true;
     $("phaseSelect").append(option);
   }
-  $("saveResult").textContent = "";
-  for (const id of ["saveBar", "newBtn", "setup", "runError", "follow"]) $(id).hidden = true;
+  for (const id of ["newBtn", "setup", "runError", "follow"]) $(id).hidden = true;
   $("reader").hidden = false;
   $("stopBtn").hidden = false;
   $("stopBtn").disabled = false;
@@ -434,10 +433,7 @@ function complete(result) {
     window.scrollTo(0, position);
     following = wasFollowing;
   }
-  lastResult = result;
-  const slug = result.topic.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 50);
-  $("filename").value = slug || "debate";
-  $("saveBar").hidden = false;
+  prepareExport(result, copilot);
   window.debateUI.debateFinished(result);
 }
 
@@ -488,33 +484,6 @@ $("returnBtn").onclick = () => {
   $("reader").hidden = false;
   $("motion").focus();
 };
-
-async function exportDebate(save) {
-  const result = lastResult;
-  const output = $("saveResult");
-  output.className = "";
-  output.textContent = save ? "Saving…" : "Copying…";
-  $("saveBtn").disabled = $("copyBtn").disabled = true;
-  try {
-    if (save) {
-      const path = await copilot.saveDebate(result, $("filename").value.trim());
-      if (result === lastResult) output.textContent = "Saved to " + path;
-    } else {
-      const markdown = await copilot.copyDebate(result);
-      await navigator.clipboard.writeText(markdown);
-      if (result === lastResult) output.textContent = "Markdown copied to clipboard.";
-    }
-  } catch (error) {
-    if (result === lastResult) {
-      output.className = "error";
-      output.textContent = error.message;
-    }
-  } finally {
-    $("saveBtn").disabled = $("copyBtn").disabled = false;
-  }
-}
-$("saveBtn").onclick = () => exportDebate(true);
-$("copyBtn").onclick = () => exportDebate(false);
 
 connectEvents();
 loadModels();

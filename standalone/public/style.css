@@ -247,7 +247,7 @@ summary { cursor: pointer; color: var(--accent) }
 .toolbar > button { flex: none; padding-inline: 14px; min-height: 39px; font-size: 15px }
 #phaseSelect { display: none; font: inherit; font-weight: 560; color: var(--ink); background: var(--paper); border: 1px solid var(--border); border-radius: 8px; padding: 8px; min-height: 40px }
 #phases { display: flex; overflow-x: auto; padding-block: 9px; gap: 4px }
-#phases button { white-space: nowrap; padding: 9px 16px; color: var(--muted); font-size: 15px }
+#phases button { white-space: nowrap; padding: 9px 11px; color: var(--muted); font-size: 15px }
 #phases button:focus-visible { outline-offset: -3px }
 #phases button[aria-current] { background: var(--hover); color: var(--ink) }
 #stage { overflow-wrap: anywhere }
@@ -274,10 +274,33 @@ article > h3 > span:last-child { font: 450 15px/1.35 Atkinson, sans-serif; color
 @keyframes pulse { to { opacity: .1 } }
 .winner-callout { margin-bottom: 10px; font: 560 30px/1.2 var(--display); padding-block: 6px; color: var(--ink) }
 #follow { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); box-shadow: 0 5px 20px #241e1130 }
-#saveBar { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; border-top: 1px solid var(--line); margin-top: 30px; padding-top: 24px }
-.file-field { flex: 1 1 230px; min-height: 44px; padding: 6px 12px; color: var(--muted) }
-#filename { min-width: 0; flex: 1; color: var(--ink); outline: 0 }
-#saveResult { width: 100%; overflow-wrap: anywhere }
+/* Transcript export */
+#showSave { margin-left: auto; gap: 6px; padding-inline: 10px }
+#showSave:hover, .export-actions button:hover { background: var(--hover) }
+#showSave.saved, #saveBar.saved h2 { color: var(--positive) }
+#saveBar { border-top: 1px solid var(--line); margin-top: 30px; padding-top: 20px; scroll-margin: 88px }
+.export-head, .export-actions, #saveForm, #savedFile, .destination {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.export-head, #savedFile { justify-content: space-between }
+.export-head { margin-bottom: 14px }
+.export-head h2 { font-size: 26px; display: flex; align-items: center; gap: 8px }
+.export-actions { gap: 4px; margin-right: -10px }
+.export-actions button { padding: 10px; font-size: 15px; gap: 7px }
+#saveBar svg, #showSave svg { width: 18px; height: 18px }
+.file-field { min-width: 0; flex: 1; min-height: 48px; padding: 8px 14px; color: var(--muted); font-weight: 400 }
+.file-field:has([aria-invalid=true]) { border-color: var(--accent) }
+#filename { min-width: 0; width: 100%; color: var(--ink); outline: 0 }
+#saveBtn { min-height: 48px; min-width: 158px }
+#savedFile { min-height: 48px; flex-wrap: wrap; gap: 8px }
+#savedName { font-weight: 580; font-size: 18px; overflow-wrap: anywhere; flex: 1 1 160px }
+#copyPath { font-size: 15px; padding-inline: 14px; min-height: 40px }
+.destination { margin-top: 10px; align-items: flex-start; gap: 7px; color: var(--muted); font-size: 15px; overflow-wrap: anywhere }
+.destination svg { margin-top: 2px }
+#saveResult { overflow-wrap: anywhere; font-size: 15px }
+#saveResult:not(:empty) { margin-top: 10px }
 #saveResult:not(.error) { color: var(--positive) }
 
 @media (max-height: 820px) and (min-width: 761px) {
@@ -328,8 +351,9 @@ article > h3 > span:last-child { font: 450 15px/1.35 Atkinson, sans-serif; color
   #phases { display: none }
   #phaseSelect { display: block; min-width: 0; flex: 1 }
   .toolbar { padding-block: 9px }
-  #saveBar button { flex: 1 0 auto; font-size: 15px; padding: 0 10px; gap: 5px }
-  .file-field { flex-basis: 100% }
+  .export-head { flex-wrap: wrap; gap: 6px }
+  .export-actions { margin-inline: -8px }
+  .export-actions button { padding-inline: 8px }
 }
 @media (max-width: 500px) {
   .bar { gap: 0; padding: 0 3%; height: 58px }
@@ -342,7 +366,11 @@ article > h3 > span:last-child { font: 450 15px/1.35 Atkinson, sans-serif; color
   .options { margin-top: 16px; gap: 12px }
   .launch { margin-top: 20px; padding: 0; border: 0 }
   .format { display: none }
-  .toolbar { gap: 10px }
+  .toolbar { gap: 6px }
+  #saveForm, .export-head { align-items: stretch; flex-direction: column; gap: 8px }
+  .export-head { margin-bottom: 8px }
+  .export-head h2 { font-size: 24px }
+  .destination, #saveResult { font-size: 14px }
   .toolbar > button { padding-inline: 9px; font-size: 14px }
   #modelsBtn { font-size: 14px; gap: 6px }
   #modelsBtn svg { display: none }
@@ -354,6 +382,8 @@ article > h3 > span:last-child { font: 450 15px/1.35 Atkinson, sans-serif; color
   #follow { white-space: nowrap }
 }
 @media (max-width: 380px) {
+  #showSave { padding-inline: 5px }
+  #showSave svg { display: none }
   #modelsBtn { padding: 0 5px; font-size: 13px; max-width: 88px }
   .brand { font-size: 18px }
   .corner { padding-inline: 14px }
